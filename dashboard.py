@@ -177,6 +177,24 @@ def render():
             width="stretch",
         )
 
+        # Manage complaints
+        st.subheader("Manage complaints")
+
+        view = df[
+            [
+                "id",
+                "timestamp",
+                "category",
+                "issue_type",
+                "location",
+                "status",
+                "source",
+            ]
+        ].sort_values(
+            "timestamp",
+            ascending=False,
+        ).reset_index(drop=True)
+
         # Track complaint IDs corresponding to editor rows
         st.session_state["editor_row_ids"] = view["id"].tolist()
 
