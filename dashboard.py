@@ -134,38 +134,48 @@ def render():
         )
 
         # Complaints over time
-        daily = df.groupby(
-            df["timestamp"].dt.date
-        ).size().reset_index(name="count")
+        daily = (
+            df.groupby(df["timestamp"].dt.date)
+            .size()
+            .reset_index(name="count")
+            .sort_values("timestamp")
+        )
 
         daily.columns = ["date", "count"]
 
-        b_right.plotly_chart(
-            px.bar(
-                daily,
-                x="date",
-                y="count",
-                title="Complaints over time",
-            ),
-            width="stretch",
+        daily["date"] = pd.to_datetime(
+            daily["date"]
+        ).dt.strftime("%d %b %Y")
+
+        fig_daily = px.bar(
+            daily,
+            x="date",
+            y="count",
+            title="Complaints over time",
+            text="count",
+            labels={
+                "date": "Date",
+                "count": "Number of complaints",
+            },
         )
 
-        st.subheader("Manage complaints")
+        fig_daily.update_xaxes(type="category")
 
-        view = df[
-            [
-                "id",
-                "timestamp",
-                "category",
-                "issue_type",
-                "location",
-                "status",
-                "source",
-            ]
-        ].sort_values(
-            "timestamp",
-            ascending=False,
-        ).reset_index(drop=True)
+        fig_daily.update_yaxes(
+            dtick=1,
+            rangemode="tozero",
+        )
+
+        fig_daily.update_traces(
+            textposition="outside",
+            width=0.4,
+            cliponaxis=False,
+        )
+
+        b_right.plotly_chart(
+            fig_daily,
+            width="stretch",
+        )
 
         # Track complaint IDs corresponding to editor rows
         st.session_state["editor_row_ids"] = view["id"].tolist()
