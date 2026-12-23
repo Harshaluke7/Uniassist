@@ -1,5 +1,6 @@
 
 """Streamlit analytics dashboard (Plotly + Pandas)."""
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -7,31 +8,51 @@ import streamlit as st
 import config
 import storage
 
-PRIORITY_COLORS = {"High": "#d9534f", "Medium": "#f0ad4e", "Low": "#5cb85c"}
 
+PRIORITY_COLORS = {
+    "High": "#d9534f",
+    "Medium": "#f0ad4e",
+    "Low": "#5cb85c",
+}
 
-STATUS_COLORS = {"Pending": "#ef4444", "In Progress": "#f59e0b", "Resolved": "#10b981"}
+STATUS_COLORS = {
+    "Pending": "#ef4444",
+    "In Progress": "#f59e0b",
+    "Resolved": "#10b981",
+}
 
 
 def render():
     st.header("Analytics Dashboard")
 
-    # Real-time auto-sync: detect changes in data_editor immediately
-    if "editor" in st.session_state and isinstance(st.session_state["editor"], dict):
-        changes = st.session_state["editor"].get("edited_rows", {})
+    # Initialize data editor version
+    if "editor_version" not in st.session_state:
+        st.session_state["editor_version"] = 0
+
+    editor_key = f"editor_{st.session_state['editor_version']}"
+
+    # Real-time automatic status synchronization
+    if editor_key in st.session_state:
+        changes = st.session_state[editor_key].get("edited_rows", {})
+
         if changes:
-            curr_df = storage.load()
-            view_sorted = curr_df.sort_values("timestamp", ascending=False).reset_index(drop=True)
+            row_ids = st.session_state.get("editor_row_ids", [])
             to_update = {}
+
             for row_idx, diff in changes.items():
                 if "status" in diff:
                     idx = int(row_idx)
-                    if idx < len(view_sorted):
-                        cid = view_sorted.iloc[idx]["id"]
+
+                    if 0 <= idx < len(row_ids):
+                        cid = row_ids[idx]
                         to_update[cid] = diff["status"]
+
             if to_update:
                 storage.update_statuses(to_update)
-                st.session_state["editor"]["edited_rows"] = {}
+
+                # Reset editor safely using a new widget key
+                st.session_state["editor_version"] += 1
+                st.rerun()
 
     df = storage.load()
 
@@ -40,8 +61,10 @@ def render():
             "No complaints yet. Submit one on the Report Issue page, "
             "or load demo data to preview the dashboard."
         )
+
     else:
         c1, c2, c3, c4 = st.columns(4)
+
         c1.metric("Total complaints", len(df))
         c2.metric("Pending", int((df["status"] == "Pending").sum()))
         c3.metric("In Progress", int((df["status"] == "In Progress").sum()))
@@ -49,6 +72,7 @@ def render():
 
         c_left, c_right = st.columns(2)
 
+        # Complaints by category
         cat = df["category"].value_counts().reset_index()
         cat.columns = ["category", "count"]
 
@@ -63,6 +87,7 @@ def render():
             width="stretch",
         )
 
+        # Complaints by status
         st_df = (
             df["status"]
             .value_counts()
@@ -70,6 +95,7 @@ def render():
             .fillna(0)
             .reset_index()
         )
+
         st_df.columns = ["status", "count"]
 
         c_right.plotly_chart(
@@ -86,12 +112,14 @@ def render():
 
         b_left, b_right = st.columns(2)
 
+        # Most reported locations
         loc = (
             df[df["location"] != "Not specified"]["location"]
             .value_counts()
             .head(10)
             .reset_index()
         )
+
         loc.columns = ["location", "count"]
 
         b_left.plotly_chart(
@@ -105,7 +133,11 @@ def render():
             width="stretch",
         )
 
-        daily = df.groupby(df["timestamp"].dt.date).size().reset_index(name="count")
+        # Complaints over time
+        daily = df.groupby(
+            df["timestamp"].dt.date
+        ).size().reset_index(name="count")
+
         daily.columns = ["date", "count"]
 
         b_right.plotly_chart(
@@ -130,13 +162,19 @@ def render():
                 "status",
                 "source",
             ]
-        ].sort_values("timestamp", ascending=False)
+        ].sort_values(
+            "timestamp",
+            ascending=False,
+        ).reset_index(drop=True)
+
+        # Track complaint IDs corresponding to editor rows
+        st.session_state["editor_row_ids"] = view["id"].tolist()
 
         edited = st.data_editor(
             view,
             hide_index=True,
             width="stretch",
-            key="editor",
+            key=editor_key,
             disabled=[c for c in view.columns if c != "status"],
             column_config={
                 "status": st.column_config.SelectboxColumn(
@@ -147,11 +185,11 @@ def render():
             },
         )
 
+        # Manual save option
         if st.button("Save status changes"):
             storage.update_statuses(
                 dict(zip(edited["id"], edited["status"]))
             )
-            st.success("Saved.")
+
+            st.session_state["editor_version"] += 1
             st.rerun()
-
-
